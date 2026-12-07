@@ -1,0 +1,26 @@
+{
+  "name": "gattscope",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bluetooth LE reconnaissance and GATT security workbench for Windows",
+  "license": "MIT",
+  "main": "bt-server.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node bt-server.js --open-pentest",
+    "server": "node bt-server.js",
+    "test": "node test/fingerprint.test.js",
+    "build-db": "node build-db.js"
+  },
+  "keywords": [
+    "bluetooth",
+    "ble",
+    "gatt",
+    "pentest",
+    "security",
+    "recon",
+    "windows"
+  ]
+}

@@ -1,0 +1,16 @@
+node_modules/
+*.log
+.env
+.env.*
+data/*.json
+!data/.gitkeep
+data/*.db
+data/*.sqlite
+manuf.txt
+boot_mid.png
+dist/
+coverage/
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store

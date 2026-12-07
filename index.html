@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GATTScope — локальный монитор Bluetooth</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23080b10'/%3E%3Cpath d='M5 3v10M11 3v10M5 8h6' stroke='%2322d3ee' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#080b10;
+    --panel:#0e131b;
+    --panel2:#131a24;
+    --line:#1d2735;
+    --line2:#243246;
+    --txt:#e6edf7;
+    --muted:#7d8aa0;
+    --cyan:#22d3ee;
+    --green:#34d399;
+    --red:#f87171;
+    --amber:#fbbf24;
+    --violet:#a78bfa;
+    --blue:#60a5fa;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:
+      radial-gradient(900px 400px at 15% -10%, rgba(34,211,238,.08), transparent 60%),
+      radial-gradient(800px 380px at 95% 0%, rgba(167,139,250,.07), transparent 60%),
+      var(--bg);
+    color:var(--txt);
+    font-family:ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+    font-size:13px;
+    overflow:hidden;
+  }
+  button,input,select{font-family:inherit}
+
+  .app{display:flex;flex-direction:column;height:100vh}
+
+  header{
+    display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+    padding:12px 18px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg, rgba(19,26,36,.9), rgba(14,19,27,.75));
+    backdrop-filter:blur(6px);
+  }
+  .brand{display:flex;align-items:baseline;gap:2px;font-weight:800;letter-spacing:.06em;font-size:16px}
+  .brand .slash{color:var(--cyan)}
+  .brand .sub{color:var(--muted);font-size:11px;letter-spacing:.18em;margin-left:10px;text-transform:uppercase}
+
+  .status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+
+  .tabs{display:flex;gap:5px;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:3px}
+  .tab{background:transparent;border:none;color:var(--muted);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:800;letter-spacing:.06em}
+  .tab:hover{color:var(--txt)}
+  .tab.active{background:rgba(34,211,238,.14);color:var(--cyan)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 0 0 rgba(248,113,113,.5)}
+  .dot.on{background:var(--green);animation:pulse 1.8s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.45)}70%{box-shadow:0 0 0 7px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+
+  .stats{display:flex;gap:14px;margin-left:auto;flex-wrap:wrap}
+  .stat{display:flex;flex-direction:column;line-height:1.1;min-width:56px}
+  .stat b{font-size:15px}
+  .stat span{font-size:10px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+  .stat.c b{color:var(--green)}
+  .stat.d b{color:var(--red)}
+  .stat.b b{color:var(--cyan)}
+
+  .tools{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{
+    background:var(--panel2);color:var(--txt);border:1px solid var(--line2);
+    padding:7px 12px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700;
+    transition:.15s;white-space:nowrap;
+  }
+  .btn:hover{border-color:var(--cyan);color:var(--cyan)}
+  .btn.active{background:rgba(34,211,238,.12);border-color:var(--cyan);color:var(--cyan)}
+
+  main{
+    flex:1;display:grid;grid-template-columns:280px minmax(0,1fr) 330px;
+    gap:12px;padding:12px;overflow:hidden;
+  }
+  .panel{
+    background:linear-gradient(180deg, rgba(19,26,36,.85), rgba(14,19,27,.92));
+    border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;min-height:0;
+  }
+  .panel-head{
+    display:flex;align-items:center;gap:10px;padding:11px 13px;border-bottom:1px solid var(--line);
+    font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700;
+  }
+  .panel-head .count{margin-left:auto;color:var(--cyan);font-size:11px;letter-spacing:0}
+  .panel-body{overflow:auto;flex:1;min-height:0;padding:8px}
+
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:#243246;border-radius:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* устройства */
+  .dev{
+    border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;
+    background:var(--panel2);cursor:pointer;transition:.15s;
+  }
+  .dev:hover{border-color:var(--line2);transform:translateY(-1px)}
+  .dev .row{display:flex;align-items:center;gap:8px}
+  .dev .name{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dev .mac{color:var(--muted);font-size:11px;margin-top:2px}
+  .badge{
+    display:inline-block;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;
+    border:1px solid var(--line2);color:var(--muted);letter-spacing:.04em;
+  }
+  .badge.ok{border-color:rgba(52,211,153,.45);color:var(--green);background:rgba(52,211,153,.08)}
+  .badge.off{border-color:rgba(248,113,113,.4);color:var(--red);background:rgba(248,113,113,.07)}
+  .profiles{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+  .profiles i{
+    font-style:normal;font-size:10px;padding:1px 6px;border-radius:5px;
+    background:rgba(96,165,250,.1);border:1px solid rgba(96,165,250,.25);color:var(--blue);
+  }
+  .empty{color:var(--muted);padding:14px 8px;font-size:12px;text-align:center}
+
+  .ameter{border-top:1px solid var(--line);padding:10px 12px 12px;background:rgba(11,15,22,.65)}
+  .am-head{display:flex;justify-content:space-between;font-size:10px;letter-spacing:.14em;color:var(--muted);font-weight:700;margin-bottom:6px}
+  .am-head span:last-child{color:var(--cyan);letter-spacing:0}
+  .am-name{font-size:11px;color:var(--txt);margin-bottom:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .am-bar{height:8px;background:#1b2534;border-radius:5px;overflow:hidden;margin-bottom:7px}
+  .am-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#22d3ee,#34d399,#fbbf24,#f87171);transition:width .08s linear}
+  .am-spark{width:100%;height:54px;display:block}
+
+  .rssi-big{margin:10px 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:rgba(34,211,238,.05)}
+  .rssi-big .v{font-size:22px;font-weight:800;color:var(--cyan)}
+  .rssi-big .q{font-size:12px;color:var(--txt);margin-top:2px}
+  .rssi-big .s{font-size:11px;color:var(--muted);margin-top:6px}
+
+  /* лента */
+  .filters{display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);align-items:center}
+  .chip{
+    padding:4px 9px;border-radius:999px;border:1px solid var(--line2);background:transparent;
+    color:var(--muted);cursor:pointer;font-size:11px;font-weight:700;
+  }
+  .chip.on{color:var(--txt);border-color:currentColor}
+  .chip[data-t="connect"].on{color:var(--green)}
+  .chip[data-t="disconnect"].on{color:var(--red)}
+  .chip[data-t="audio"].on{color:var(--violet)}
+  .chip[data-t="ble"].on{color:var(--cyan)}
+  .chip[data-t="status"].on{color:var(--amber)}
+  .search{
+    margin-left:auto;background:var(--bg);border:1px solid var(--line2);border-radius:7px;
+    color:var(--txt);padding:5px 9px;font-size:11px;width:150px;outline:none;
+  }
+  .search:focus{border-color:var(--cyan)}
+
+  .feed{padding:0}
+  .ev{
+    display:grid;grid-template-columns:78px 92px minmax(0,1fr);gap:8px;align-items:baseline;
+    padding:6px 12px;border-bottom:1px solid rgba(29,39,53,.55);font-size:12px;
+    animation:fadeIn .18s ease;
+  }
+  @keyframes fadeIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+  .ev time{color:var(--muted);font-size:11px}
+  .ev .tag{font-weight:800;font-size:10px;letter-spacing:.06em}
+  .ev.connect .tag{color:var(--green)}
+  .ev.disconnect .tag{color:var(--red)}
+  .ev.audio .tag{color:var(--violet)}
+  .ev.ble .tag{color:var(--cyan)}
+  .ev.status .tag{color:var(--amber)}
+  .ev .body{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev .body b{font-weight:700}
+  .ev .body .dim{color:var(--muted)}
+  .ev.ble{cursor:pointer}
+  .ev.ble:hover{background:rgba(34,211,238,.05)}
+
+  .pausedbar{display:none;padding:7px 12px;background:rgba(251,191,36,.1);border-bottom:1px solid rgba(251,191,36,.3);color:var(--amber);font-size:11px}
+  .pausedbar.on{display:block}
+
+  .selbar{
+    display:none;padding:7px 12px;background:rgba(34,211,238,.09);
+    border-bottom:1px solid rgba(34,211,238,.3);color:var(--cyan);font-size:11px;
+    align-items:center;gap:10px;
+  }
+  .selbar.on{display:flex}
+  .selbar b{color:var(--txt)}
+  .selbar .dim{color:var(--muted)}
+  .selbar button{
+    margin-left:auto;background:transparent;border:1px solid rgba(34,211,238,.4);
+    color:var(--cyan);border-radius:6px;padding:3px 9px;cursor:pointer;font-size:10px;font-weight:700;
+  }
+  .selbar button:hover{background:rgba(34,211,238,.12)}
+
+  .dev.sel{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(34,211,238,.35) inset}
+  .ble-row.sel{background:rgba(34,211,238,.10)}
+
+  /* BLE */
+  .ble-status{padding:9px 12px;border-bottom:1px solid var(--line);font-size:11px;color:var(--muted)}
+  .ble-status.ok{color:var(--green)}
+  .ble-status.bad{color:var(--red)}
+  .ble-row{
+    display:grid;grid-template-columns:minmax(0,1fr) 62px 62px;gap:8px;align-items:center;
+    padding:7px 10px;border-bottom:1px solid rgba(29,39,53,.55);cursor:pointer;
+  }
+  .ble-row:hover{background:rgba(34,211,238,.05)}
+  .ble-row .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+  .ble-row .n small{display:block;color:var(--muted);font-size:10px}
+  .bar{height:5px;background:#1b2534;border-radius:4px;overflow:hidden}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--amber),var(--green));border-radius:4px}
+  .ble-row .rssi{font-size:11px;color:var(--muted);text-align:right}
+  .ble-row .pk{font-size:10px;color:var(--muted);text-align:right}
+
+  /* drawer */
+  .overlay{position:fixed;inset:0;background:rgba(3,6,10,.6);opacity:0;pointer-events:none;transition:.2s;z-index:40}
+  .overlay.on{opacity:1;pointer-events:auto}
+  .drawer{
+    position:fixed;top:0;right:0;height:100%;width:min(460px,92vw);z-index:50;
+    background:#0c1118;border-left:1px solid var(--line2);
+    transform:translateX(102%);transition:transform .22s ease;display:flex;flex-direction:column;
+    box-shadow:-20px 0 60px rgba(0,0,0,.5);
+  }
+  .drawer.on{transform:none}
+  .drawer-head{display:flex;align-items:flex-start;gap:10px;padding:16px;border-bottom:1px solid var(--line)}
+  .drawer-head h2{font-size:15px;letter-spacing:.02em;line-height:1.3;word-break:break-word}
+  .drawer-head .m{color:var(--muted);font-size:11px;margin-top:3px}
+  .x{margin-left:auto;background:transparent;border:1px solid var(--line2);color:var(--muted);border-radius:7px;width:28px;height:28px;cursor:pointer}
+  .x:hover{color:var(--red);border-color:var(--red)}
+  .drawer-body{overflow:auto;padding:14px 16px 30px}
+  .sec{margin-bottom:18px}
+  .sec h3{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;font-weight:700}
+  .kv{width:100%;border-collapse:collapse}
+  .kv td{padding:3px 0;vertical-align:top;font-size:11px;border-bottom:1px solid rgba(29,39,53,.5)}
+  .kv td:first-child{color:var(--muted);width:46%;padding-right:10px;word-break:break-all}
+  .kv td:last-child{word-break:break-all}
+  .mono{font-family:inherit}
+  .hexbox{
+    background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+    font-size:11px;line-height:1.5;word-break:break-all;color:#b9e6f2;
+  }
+  .pill{display:inline-block;font-size:10px;padding:2px 7px;border-radius:6px;margin:0 4px 4px 0;
+    background:rgba(96,165,250,.1);border:1px solid rgba(96,165,250,.25);color:var(--blue)}
+  .spark{width:100%;height:86px;background:var(--bg);border:1px solid var(--line);border-radius:8px;display:block}
+  .note{font-size:10px;color:var(--muted);line-height:1.5;margin-top:10px}
+
+  /* pentest */
+  .pentest{flex:1;display:grid;grid-template-columns:250px minmax(0,1fr) 330px;gap:12px;padding:12px;overflow:hidden}
+  .pentest.hidden, main.hidden{display:none}
+  .pt-targetbar{padding:9px 13px;border-bottom:1px solid var(--line);font-size:11px;color:var(--muted)}
+  .pt-targetbar b{color:var(--txt)}
+  .pt-actions{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .pt-raw{border-top:1px solid var(--line2);padding:10px 12px;background:rgba(11,15,22,.5)}
+  .pt-raw-head{font-size:10px;letter-spacing:.14em;color:var(--muted);font-weight:700;margin-bottom:8px}
+  .pt-row{display:flex;gap:8px;margin-bottom:8px;align-items:center;flex-wrap:wrap}
+  .pt-row select,.pt-row input{background:var(--bg);border:1px solid var(--line2);border-radius:7px;color:var(--txt);padding:6px 8px;font-size:11px;outline:none}
+  .pt-row select{max-width:100%}
+  .pt-row input{flex:1;min-width:110px}
+  .pt-row input:focus,.pt-row select:focus{border-color:var(--cyan)}
+  .pt-check{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:5px}
+  .pt-warn{font-size:10px;color:var(--amber);line-height:1.5;margin-top:4px}
+  .pt-target{cursor:pointer}
+  .pt-target.sel{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(34,211,238,.35) inset}
+
+  .svc{border:1px solid var(--line);border-radius:9px;margin-bottom:8px;background:var(--panel2);overflow:hidden}
+  .svc-head{padding:8px 10px;font-size:11px;font-weight:700;cursor:pointer;display:flex;gap:8px;align-items:center}
+  .svc-head .u{color:var(--cyan)}
+  .svc-head .nm{color:var(--muted);font-weight:400}
+  .svc-head .cnt{margin-left:auto;color:var(--muted);font-size:10px}
+  .svc-body{padding:0 8px 8px}
+  .svc.collapsed .svc-body{display:none}
+  .ch{border-top:1px solid var(--line);padding:7px 4px;font-size:11px}
+  .ch-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .ch .u{color:var(--txt)}
+  .ch .nm{color:var(--muted)}
+  .ch .props{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+  .ch .props i{font-style:normal;font-size:9px;padding:1px 5px;border-radius:4px;background:rgba(96,165,250,.1);border:1px solid rgba(96,165,250,.25);color:var(--blue)}
+  .ch .acts{display:flex;gap:4px;margin-left:auto}
+  .ch .acts button{background:var(--panel);border:1px solid var(--line2);color:var(--txt);border-radius:5px;padding:2px 7px;font-size:10px;cursor:pointer}
+  .ch .acts button:hover{border-color:var(--cyan);color:var(--cyan)}
+
+  .logline{font-size:11px;padding:3px 9px;border-bottom:1px solid rgba(29,39,53,.5);word-break:break-word;line-height:1.5}
+  .logline .t{color:var(--muted);margin-right:6px}
+  .logline.ok{color:var(--green)}
+  .logline.err{color:var(--red)}
+  .logline.info{color:var(--txt)}
+  .logline.notify{color:var(--violet)}
+
+  @media (max-width:1200px){
+    .pentest{grid-template-columns:230px minmax(0,1fr)}
+    .pentest .pt-log{display:none}
+  }
+
+  footer{padding:7px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:10px;display:flex;gap:16px;flex-wrap:wrap}
+  footer b{color:var(--cyan);font-weight:700}
+
+  @media (max-width:1040px){
+    main{grid-template-columns:260px minmax(0,1fr);}
+    .panel.ble{display:none}
+    .ble-mobile{display:block}
+  }
+  @media (max-width:860px){
+    body{overflow:auto}
+    .app{height:auto;min-height:100vh}
+    main{grid-template-columns:1fr;overflow:visible}
+    .panel{max-height:52vh}
+    .stats{width:100%;margin-left:0;order:5}
+    .search{width:110px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="brand">BT<span class="slash">//</span>OBSERVER<span class="sub">local bluetooth monitor</span></div>
+    <nav class="tabs">
+      <button class="tab active" data-view="monitor">МОНИТОР</button>
+      <button class="tab" data-view="pentest">PENTEST PROFI</button>
+    </nav>
+    <div class="status"><span class="dot" id="dot"></span><span id="connText">подключение…</span></div>
+
+    <div class="stats">
+      <div class="stat c"><b id="stDev">0</b><span>устройств</span></div>
+      <div class="stat b"><b id="stBle">0</b><span>BLE в эфире</span></div>
+      <div class="stat"><b id="stEv">0</b><span>событий</span></div>
+      <div class="stat"><b id="stUp">0с</b><span>сессия</span></div>
+    </div>
+
+    <div class="tools">
+      <button class="btn" id="btnPause">Пауза</button>
+      <button class="btn" id="btnClear">Очистить</button>
+      <button class="btn" id="btnJson">JSON</button>
+      <button class="btn" id="btnCsv">CSV</button>
+    </div>
+  </header>
+
+  <main id="mainMonitor">
+    <section class="panel devices">
+      <div class="panel-head">Устройства <span class="count" id="devCount">0</span></div>
+      <div class="panel-body" id="devList"><div class="empty">ожидание данных…</div></div>
+      <div class="ameter" id="ameter">
+        <div class="am-head"><span>АУДИОПОТОК</span><span id="amDb">—</span></div>
+        <div class="am-name" id="amName">—</div>
+        <div class="am-bar"><i id="amFill"></i></div>
+        <canvas class="am-spark" id="amSpark" width="520" height="112"></canvas>
+      </div>
+    </section>
+
+    <section class="panel feed-panel">
+      <div class="panel-head">Поток событий <span class="count" id="evCount">0</span></div>
+      <div class="filters" id="filters">
+        <button class="chip on" data-t="connect">CONNECT</button>
+        <button class="chip on" data-t="disconnect">DISCONNECT</button>
+        <button class="chip on" data-t="audio">AUDIO</button>
+        <button class="chip on" data-t="ble">BLE</button>
+        <button class="chip on" data-t="status">STATUS</button>
+        <input class="search" id="search" placeholder="фильтр: mac / имя" autocomplete="off">
+      </div>
+      <div class="selbar" id="selbar">
+        <span>Только: <b id="selName">—</b> <span class="dim" id="selMac"></span></span>
+        <button id="selClear">Показать все</button>
+      </div>
+      <div class="pausedbar" id="pausedbar">Поток на паузе. <span id="pendingCnt">0</span> новых событий.</div>
+      <div class="panel-body feed" id="feed"></div>
+    </section>
+
+    <section class="panel ble">
+      <div class="panel-head">BLE-эфир <span class="count" id="bleCount">0</span></div>
+      <div class="ble-status" id="bleStatus">запуск сканера…</div>
+      <div class="panel-body" id="bleList"><div class="empty">ожидание пакетов…</div></div>
+    </section>
+  </main>
+
+  <div id="viewPentest" class="pentest hidden">
+    <section class="panel pt-targets">
+      <div class="panel-head">Цели BLE <span class="count" id="ptCount">0</span></div>
+      <div class="panel-body" id="ptList"><div class="empty">ожидание данных…</div></div>
+    </section>
+
+    <section class="panel pt-main">
+      <div class="panel-head">GATT-анализ <span class="count" id="ptState">не подключено</span></div>
+      <div class="pt-targetbar" id="ptTarget">Выбери устройство слева</div>
+      <div class="pt-actions">
+        <button class="btn" id="ptConnect">Подключиться</button>
+        <button class="btn" id="ptRefresh">Обновить GATT</button>
+        <button class="btn" id="ptDisconnect">Отключиться</button>
+      </div>
+      <div class="panel-body" id="ptGatt"><div class="empty">нет данных</div></div>
+
+      <div class="pt-raw">
+        <div class="pt-raw-head">ОТПРАВКА СЫРЫХ ДАННЫХ · GATT WRITE</div>
+        <div class="pt-row">
+          <select id="ptCharSel"></select>
+        </div>
+        <div class="pt-row">
+          <input id="ptHex" placeholder="hex: 01 A0 FF" autocomplete="off">
+          <label class="pt-check"><input type="checkbox" id="ptWithResp" checked> с ответом</label>
+          <button class="btn" id="ptWrite">Отправить</button>
+        </div>
+        <div class="pt-warn">Сырые байты уходят в выбранную характеристику. Произвольная BLE-реклама в этой среде недоступна (PowerShell 5.1 не проецирует WinRT-коллекции). Тестируй только свои устройства или те, на которые есть разрешение.</div>
+      </div>
+    </section>
+
+    <section class="panel pt-log">
+      <div class="panel-head">Журнал <span class="count" id="ptLogCount">0</span>
+        <button class="btn" id="ptDump" style="margin-left:auto;padding:3px 9px;font-size:10px">JSON</button>
+      </div>
+      <div class="panel-body" id="ptLog"></div>
+    </section>
+  </div>
+
+  <footer>
+    <span><b>Windows</b> отдаёт BLE-рекламу (сырые байты) и PnP-события подключения.</span>
+    <span>Содержимое A2DP/AVRCP-пакетов ОС не раскрывает — для него нужен Bluetooth-сниффер.</span>
+  </footer>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div style="min-width:0">
+      <h2 id="dTitle">—</h2>
+      <div class="m" id="dSub">—</div>
+    </div>
+    <button class="x" id="dClose">×</button>
+  </div>
+  <div class="drawer-body" id="dBody"></div>
+</aside>
+
+<script>
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  devices: new Map(),
+  ble: new Map(),
+  audio: new Set(),
+  events: [],
+  counts: { connect: 0, disconnect: 0, audio: 0, ble: 0 },
+  startedAt: Date.now(),
+  paused: false,
+  pending: 0,
+  filters: new Set(['connect','disconnect','audio','ble','status']),
+  query: '',
+  selectedMac: null,
+  audioLevel: { device: '', peak: 0, rms: 0 },
+  audioHist: [],
+  audioBands: []
+};
+
+let feedEl = $('feed');
+let renderTimer = null;
+
+function esc(s){
+  return String(s == null ? '' : s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+function fmtTime(ts){
+  const d = new Date(ts);
+  const p = (n, l=2) => String(n).padStart(l,'0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function fmtAgo(ts){
+  const s = Math.max(0, Math.round((Date.now()-ts)/1000));
+  if (s < 60) return s + 'с';
+  const m = Math.floor(s/60);
+  if (m < 60) return m + 'м ' + (s%60) + 'с';
+  return Math.floor(m/60) + 'ч ' + (m%60) + 'м';
+}
+function rssiPct(r){
+  if (r == null) return 0;
+  return Math.max(4, Math.min(100, Math.round((r + 100) / 70 * 100)));
+}
+
+function rssiQuality(r){
+  if (r == null) return '—';
+  if (r >= -50) return 'отличный сигнал';
+  if (r >= -60) return 'хороший сигнал';
+  if (r >= -70) return 'средний сигнал';
+  if (r >= -80) return 'слабый сигнал';
+  return 'очень слабый сигнал';
+}
+
+function fmtDist(d){
+  if (d == null || !isFinite(d)) return '';
+  if (d > 100) return '> 100 м';
+  if (d < 1) return '≈ ' + Math.round(d * 100) + ' см';
+  if (d < 10) return '≈ ' + d.toFixed(1) + ' м';
+  return '≈ ' + Math.round(d) + ' м';
+}
+
+/* ---------- профили из PnP ---------- */
+const PROFILE_MAP = {
+  '1101':'SPP','1105':'OBEX Object Push','1106':'OBEX File Transfer','1108':'Headset',
+  '110a':'A2DP Source','110b':'A2DP Sink','110c':'AVRCP Target','110e':'AVRCP Controller',
+  '111e':'Handsfree','111f':'Handsfree AG','112d':'SIM Access','112f':'Phonebook Access',
+  '1132':'Message Access','1200':'PnP Information','1800':'Generic Access','1801':'Generic Attribute',
+  '180a':'Device Information','180f':'Battery Service','1844':'Audio Input','1845':'Volume',
+  '184d':'Media Control','184f':'Media','fd9a':'Vendor Service','3333':'Vendor Service'
+};
+const propCache = new Map();
+
+async function getProps(instanceId){
+  if (!instanceId) return [];
+  if (propCache.has(instanceId)) return propCache.get(instanceId);
+  const r = await fetch('/api/device-props?id=' + encodeURIComponent(instanceId));
+  const j = await r.json();
+  const arr = (j.props || []).filter(p => p && p.KeyName);
+  propCache.set(instanceId, arr);
+  return arr;
+}
+
+function profilesFromProps(props, mac){
+  const key = String(mac).replace(/:/g,'').toLowerCase();
+  const sib = props.find(p => p.KeyName === 'DEVPKEY_Device_Siblings');
+  if (!sib || !sib.Data) return [];
+  const items = Array.isArray(sib.Data) ? sib.Data : String(sib.Data).split(/\s+/);
+  const out = [];
+  for (const it of items){
+    const s = String(it);
+    if (!s.toLowerCase().includes(key)) continue;
+    const m = s.match(/\{([0-9a-fA-F]{8})-/);
+    if (!m) continue;
+    const short = m[1].substring(4,8).toLowerCase();
+    const nm = PROFILE_MAP[short];
+    if (nm && !out.includes(nm)) out.push(nm);
+  }
+  return out;
+}
+
+async function enrichDevice(mac){
+  const d = state.devices.get(mac);
+  if (!d || d.enriched) return;
+  const id = d.instanceId || (d.instances && d.instances[0]);
+  if (!id) return;
+  try {
+    const props = await getProps(id);
+    if (!props.length) return;
+    const profiles = profilesFromProps(props, mac);
+    const cur = state.devices.get(mac);
+    if (!cur) return;
+    if (profiles.length) cur.profiles = profiles;
+    cur.enriched = true;
+    renderDevices();
+  } catch {}
+}
+
+/* ---------- статистика ---------- */
+function renderStats(){
+  $('stDev').textContent = state.devices.size;
+  $('stBle').textContent = state.ble.size;
+  $('stEv').textContent = state.events.length;
+  $('stUp').textContent = fmtAgo(state.startedAt);
+  $('devCount').textContent = state.devices.size;
+  $('bleCount').textContent = state.ble.size;
+  $('evCount').textContent = state.events.length;
+}
+
+/* ---------- аудиопоток ---------- */
+function drawSpectrum(){
+  const c = $('amSpark');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const bands = state.audioBands || [];
+  const n = Math.max(1, bands.length);
+  const bw = W / n;
+
+  const grad = ctx.createLinearGradient(0, H, 0, 0);
+  grad.addColorStop(0, '#22d3ee');
+  grad.addColorStop(0.55, '#34d399');
+  grad.addColorStop(0.8, '#fbbf24');
+  grad.addColorStop(1, '#f87171');
+
+  for (let i = 0; i < n; i++){
+    const v = Math.max(0, Math.min(1, Number(bands[i]) || 0));
+    const h = Math.max(1, v * H);
+    ctx.fillStyle = grad;
+    ctx.fillRect(i * bw + 1, H - h, Math.max(1, bw - 2), h);
+  }
+}
+
+function renderAudioMeter(){
+  const a = state.audioLevel || {};
+  const peak = Math.max(0, Math.min(1, Number(a.peak) || 0));
+  const rms = Math.max(0, Math.min(1, Number(a.rms) || 0));
+  const level = rms > 0.0005 ? rms : peak;
+  const db = level > 0.0005 ? (20 * Math.log10(level)) : -60;
+
+  $('amName').textContent = a.device || 'нет активного устройства';
+  $('amDb').textContent = level > 0.0005 ? db.toFixed(1) + ' дБ' : 'тишина';
+  $('amFill').style.width = Math.round(peak * 100) + '%';
+  drawSpectrum();
+}
+
+/* ---------- устройства ---------- */
+function renderDevices(){
+  const list = [...state.devices.values()]
+    .sort((a,b) => (b.connectedAt||0) - (a.connectedAt||0) || String(a.name).localeCompare(String(b.name)));
+  const q = state.query.trim().toLowerCase();
+  const filtered = q
+    ? list.filter(d => (d.name||'').toLowerCase().includes(q) || (d.mac||'').toLowerCase().includes(q))
+    : list;
+
+  if (!filtered.length){
+    $('devList').innerHTML = '<div class="empty">нет подключённых устройств</div>';
+    return;
+  }
+  $('devList').innerHTML = filtered.map(d => {
+    const online = !!d.connectedAt;
+    const profiles = (d.profiles||[]).slice(0,6).map(p => `<i>${esc(p)}</i>`).join('');
+    const vendor = d.vendor ? ' · ' + esc(d.vendor) : (d.random ? ' · random MAC' : '');
+    return `<div class="dev ${state.selectedMac===d.mac?'sel':''}" data-mac="${esc(d.mac)}">
+      <div class="row">
+        <span class="name">${esc(d.name || d.mac)}</span>
+        <span class="badge ${online?'ok':'off'}" style="margin-left:auto">${online?'online':'offline'}</span>
+      </div>
+      <div class="mac">${esc(d.mac)}${vendor}</div>
+      ${profiles?`<div class="profiles">${profiles}</div>`:''}
+    </div>`;
+  }).join('');
+}
+
+/* ---------- BLE ---------- */
+function renderBle(){
+  const list = [...state.ble.values()]
+    .sort((a,b) => (b.lastSeen - a.lastSeen) || ((b.rssi||-999)-(a.rssi||-999)))
+    .slice(0, 120);
+
+  const q = state.query.trim().toLowerCase();
+  const filtered = q
+    ? list.filter(b => (b.name||'').toLowerCase().includes(q) || (b.mac||'').toLowerCase().includes(q))
+    : list;
+
+  if (!filtered.length){
+    $('bleList').innerHTML = '<div class="empty">пакетов пока нет</div>';
+    return;
+  }
+  $('bleList').innerHTML = filtered.map(b => {
+    const name = b.name || '(без имени)';
+    const comp = (b.manufacturer && b.manufacturer[0]) ? (b.manufacturer[0].companyName || ('0x' + b.manufacturer[0].company.toString(16))) : '';
+    const vendor = b.random ? 'random MAC' : (b.vendor || '');
+    const sub = [b.mac, comp, vendor].filter(Boolean).join(' · ');
+    return `<div class="ble-row ${state.selectedMac===b.mac?'sel':''}" data-mac="${esc(b.mac)}">
+      <div class="n">${esc(name)}<small>${esc(sub)}</small></div>
+      <div><div class="bar"><i style="width:${rssiPct(b.rssi)}%"></i></div></div>
+      <div class="rssi">${b.rssi == null ? '' : b.rssi + ' dBm'}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ---------- лента ---------- */
+function passes(ev){
+  if (!state.filters.has(ev.type)) return false;
+  if (state.selectedMac){
+    const mac = ev.mac || (ev.device && ev.device.mac) || '';
+    if (mac !== state.selectedMac) return false;
+  }
+  const q = state.query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [
+    ev.type, ev.name, ev.mac, ev.message,
+    ev.device && ev.device.name, ev.device && ev.device.mac,
+    ev.companyName, ev.vendor
+  ].filter(Boolean).join(' ').toLowerCase();
+  return hay.includes(q);
+}
+
+function setSelected(mac, name){
+  state.selectedMac = mac || null;
+  const bar = $('selbar');
+  if (state.selectedMac){
+    $('selName').textContent = name || mac;
+    $('selMac').textContent = mac;
+    bar.classList.add('on');
+  } else {
+    bar.classList.remove('on');
+  }
+  renderDevices(); renderBle(); renderFeedAll();
+}
+
+function eventRow(ev){
+  const t = fmtTime(ev.ts);
+  let tag = '';
+  let body = '';
+  switch (ev.type){
+    case 'connect':
+      tag = 'CONNECT';
+      body = `<b>${esc(ev.device.name || ev.device.mac)}</b> <span class="dim">${esc(ev.device.mac)}</span>`;
+      break;
+    case 'disconnect':
+      tag = 'DISCONNECT';
+      body = `<b>${esc(ev.device.name || ev.device.mac)}</b> <span class="dim">${esc(ev.device.mac)}</span>`;
+      break;
+    case 'audio':
+      tag = ev.action === 'add' ? 'AUDIO +' : 'AUDIO −';
+      body = `${esc(ev.name)}`;
+      break;
+    case 'ble':
+      tag = 'BLE';
+      body = `<b>${esc(ev.name || '(без имени)')}</b> <span class="dim">${esc(ev.mac)} · ${ev.rssi} dBm${ev.companyName ? ' · ' + esc(ev.companyName) : ''}</span>`;
+      break;
+    default:
+      tag = 'STATUS';
+      body = esc(ev.message || ev.type);
+  }
+  return `<div class="ev ${ev.type}" data-ts="${ev.ts}" data-mac="${esc(ev.mac || (ev.device && ev.device.mac) || '')}" data-type="${ev.type}">
+    <time>${t}</time><span class="tag">${tag}</span><span class="body">${body}</span>
+  </div>`;
+}
+
+function appendEvent(ev){
+  if (state.paused){ state.pending++; $('pendingCnt').textContent = state.pending; return; }
+  if (!passes(ev)) return;
+  feedEl.insertAdjacentHTML('beforeend', eventRow(ev));
+  while (feedEl.children.length > 500) feedEl.removeChild(feedEl.firstChild);
+  feedEl.scrollTop = feedEl.scrollHeight;
+}
+
+function renderFeedAll(){
+  const list = state.events.filter(passes).slice(-500);
+  if (!list.length && state.selectedMac){
+    const isBle = state.ble.has(state.selectedMac);
+    feedEl.innerHTML = `<div class="empty" style="padding:26px 20px;line-height:1.7;text-align:left">
+      ${isBle
+        ? 'По этому BLE-устройству сейчас нет пакетов — оно могло перестать вещать или уйти из зоны.'
+        : 'Для этого устройства нет BLE-пакетов.<br>Это <b>Classic Bluetooth</b> (A2DP/AVRCP): Windows не отдаёт содержимое аудиопотока приложениям — в эфире видны только BLE-рекламы.<br>Уровень звука смотри в блоке <b>«АУДИОПОТОК»</b> слева.'}
+    </div>`;
+    return;
+  }
+  feedEl.innerHTML = list.map(eventRow).join('');
+  feedEl.scrollTop = feedEl.scrollHeight;
+}
+
+function addEvent(ev){
+  state.events.push(ev);
+  if (state.events.length > 700) state.events.splice(0, state.events.length - 700);
+  appendEvent(ev);
+  renderStats();
+}
+
+/* ---------- подключение ---------- */
+function connect(){
+  const es = new EventSource('/events');
+
+  es.onopen = () => {
+    $('dot').classList.add('on');
+    $('connText').textContent = 'live';
+  };
+  es.onerror = () => {
+    $('dot').classList.remove('on');
+    $('connText').textContent = 'переподключение…';
+  };
+
+  es.onmessage = (e) => {
+    let msg;
+    try { msg = JSON.parse(e.data); } catch { return; }
+
+    if (msg.type === 'pt_ready'){ ptLog('Агент GATT готов', 'ok'); return; }
+    if (msg.type === 'pt_exit'){ ptLog('Агент GATT остановлен', 'err'); return; }
+    if (msg.type === 'notify'){ ptLog(`NOTIFY ${msg.char}: ${msg.hex}`, 'notify', msg.mac); return; }
+    if (msg.type === 'pt_log'){ ptLog(msg.text, 'err'); return; }
+
+    if (msg.type === 'snapshot'){
+      state.startedAt = msg.startedAt || Date.now();
+      state.devices = new Map((msg.devices||[]).map(d => [d.mac, d]));
+      state.ble = new Map((msg.bleDevices||[]).map(b => [b.mac, b]));
+      state.audio = new Set(msg.audio||[]);
+      if (msg.counts) state.counts = msg.counts;
+      state.events = (msg.events||[]).slice();
+      if (msg.ble && msg.ble.ok !== undefined){
+        $('bleStatus').textContent = msg.ble.message || '';
+        $('bleStatus').className = 'ble-status ' + (msg.ble.ok ? 'ok' : 'bad');
+      }
+      if (msg.audioLevel) {
+        state.audioLevel = msg.audioLevel;
+        if (Array.isArray(msg.audioLevel.bands)) state.audioBands = msg.audioLevel.bands;
+      }
+      renderAudioMeter();
+      renderDevices(); renderBle(); renderFeedAll(); renderStats();
+      [...state.devices.keys()].forEach(m => enrichDevice(m));
+      return;
+    }
+
+    if (msg.type === 'ble_status'){
+      $('bleStatus').textContent = msg.message || '';
+      $('bleStatus').className = 'ble-status ' + (msg.ok ? 'ok' : 'bad');
+      addEvent({ type:'status', ts: msg.ts || Date.now(), message: msg.message });
+      return;
+    }
+
+    if (msg.type === 'connect' || msg.type === 'disconnect'){
+      const d = msg.device || {};
+      if (d.mac){
+        const prev = state.devices.get(d.mac) || {};
+        state.devices.set(d.mac, {
+          ...prev, ...d,
+          connectedAt: msg.type === 'connect' ? (msg.ts||Date.now()) : null,
+          lastSeen: msg.ts||Date.now()
+        });
+      }
+      renderDevices();
+      addEvent(msg);
+      enrichDevice(d.mac);
+      return;
+    }
+
+    if (msg.type === 'audio'){
+      if (msg.action === 'add') state.audio.add(msg.name); else state.audio.delete(msg.name);
+      addEvent(msg);
+      return;
+    }
+
+    if (msg.type === 'audio_level'){
+      state.audioLevel = {
+        device: msg.device || '',
+        peak: Number(msg.peak) || 0,
+        rms: Number(msg.rms) || 0
+      };
+      state.audioBands = Array.isArray(msg.bands) ? msg.bands : [];
+      state.audioHist.push(state.audioLevel.peak);
+      if (state.audioHist.length > 90) state.audioHist.shift();
+      renderAudioMeter();
+      return;
+    }
+
+    if (msg.type === 'device_info'){
+      const prev = state.devices.get(msg.mac) || {};
+      state.devices.set(msg.mac, {
+        ...prev,
+        profiles: msg.profiles || prev.profiles || [],
+        instanceId: msg.instanceId || prev.instanceId,
+        instances: msg.instances || prev.instances
+      });
+      renderDevices();
+      return;
+    }
+
+    if (msg.type === 'ble'){
+      let rec = state.ble.get(msg.mac);
+      if (!rec){ rec = { mac: msg.mac, name:'', rssi:null, count:0, firstSeen: msg.ts, lastSeen: msg.ts, history: [] }; }
+      rec.count = msg.count || (rec.count + 1);
+      rec.lastSeen = msg.ts;
+      if (msg.name) rec.name = msg.name;
+      rec.rssi = msg.rssi;
+      rec.vendor = msg.vendor;
+      rec.random = msg.random;
+      rec.addrType = msg.addrType;
+      rec.advType = msg.advType;
+      rec.isConnectable = msg.isConnectable;
+      rec.isScannable = msg.isScannable;
+      rec.isScanResponse = msg.isScanResponse;
+      rec.isDirected = msg.isDirected;
+      rec.isAnonymous = msg.isAnonymous;
+      rec.txPower = msg.txPower;
+      rec.services = msg.services || [];
+      rec.serviceDetails = msg.serviceDetails || [];
+      rec.manufacturer = msg.manufacturer || [];
+      rec.sections = msg.sections || [];
+      rec.history = rec.history || [];
+      rec.history.push({ t: msg.ts, rssi: msg.rssi });
+      if (rec.history.length > 80) rec.history.shift();
+      state.ble.set(msg.mac, rec);
+      addEvent({
+        type:'ble', ts: msg.ts, mac: msg.mac, name: rec.name, rssi: msg.rssi,
+        vendor: msg.vendor,
+        companyName: (rec.manufacturer[0] && rec.manufacturer[0].companyName) || ''
+      });
+      return;
+    }
+  };
+}
+
+/* ---------- отрисовка BLE-списка раз в 500 мс ---------- */
+setInterval(() => { renderBle(); renderStats(); renderPtList(); }, 500);
+
+/* ---------- фильтры ---------- */
+$('filters').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  const t = chip.dataset.t;
+  if (state.filters.has(t)) state.filters.delete(t); else state.filters.add(t);
+  chip.classList.toggle('on');
+  renderFeedAll();
+});
+
+$('search').addEventListener('input', (e) => {
+  state.query = e.target.value || '';
+  renderDevices(); renderBle(); renderFeedAll();
+});
+
+/* ---------- пауза / очистка / экспорт ---------- */
+$('btnPause').addEventListener('click', () => {
+  state.paused = !state.paused;
+  $('btnPause').classList.toggle('active', state.paused);
+  $('btnPause').textContent = state.paused ? 'Продолжить' : 'Пауза';
+  $('pausedbar').classList.toggle('on', state.paused);
+  if (!state.paused){
+    state.pending = 0;
+    $('pendingCnt').textContent = '0';
+    renderFeedAll();
+  }
+});
+
+$('btnClear').addEventListener('click', () => {
+  state.events = [];
+  feedEl.innerHTML = '';
+  renderStats();
+});
+
+$('btnJson').addEventListener('click', () => { location.href = '/api/export.json'; });
+$('btnCsv').addEventListener('click', () => { location.href = '/api/export.csv'; });
+
+/* ---------- drawer ---------- */
+function openDrawer(title, sub, html){
+  $('dTitle').textContent = title;
+  $('dSub').textContent = sub;
+  $('dBody').innerHTML = html;
+  $('drawer').classList.add('on');
+  $('overlay').classList.add('on');
+}
+function closeDrawer(){
+  $('drawer').classList.remove('on');
+  $('overlay').classList.remove('on');
+}
+$('dClose').addEventListener('click', closeDrawer);
+$('overlay').addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+
+function drawSpark(canvas, history){
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width = canvas.clientWidth * 2;
+  const H = canvas.height = 172;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle = '#1d2735'; ctx.lineWidth = 2;
+  for (let i=1;i<=3;i++){ const y = H*i/4; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  if (!history || history.length < 2) return;
+  const vals = history.map(h => h.rssi);
+  const min = Math.min(...vals) - 4, max = Math.max(...vals) + 4;
+  const span = Math.max(1, max - min);
+  ctx.beginPath();
+  history.forEach((h, i) => {
+    const x = i * (W / (history.length - 1));
+    const y = H - ((h.rssi - min) / span) * H;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.stroke();
+  const last = history[history.length-1];
+  const lx = W, ly = H - ((last.rssi - min) / span) * H;
+  ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(lx-3, ly, 6, 0, 7); ctx.fill();
+}
+
+function shortKey(k){ return String(k).replace(/^DEVPKEY_[^_]+_/, ''); }
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#viewPentest')) return;
+  const dev = e.target.closest('.dev');
+  if (dev){
+    const d = state.devices.get(dev.dataset.mac);
+    if (d){ setSelected(d.mac, d.name || d.mac); openDevice(d); }
+    return;
+  }
+  const bleRow = e.target.closest('.ble-row');
+  if (bleRow){
+    const b = state.ble.get(bleRow.dataset.mac);
+    if (b){ setSelected(b.mac, b.name || '(без имени)'); openBle(b); }
+    return;
+  }
+  const ev = e.target.closest('.ev');
+  if (ev){
+    const mac = ev.dataset.mac;
+    if (!mac) return;
+    if (state.devices.has(mac)){
+      const d = state.devices.get(mac);
+      setSelected(mac, d.name || mac);
+      openDevice(d);
+    } else if (state.ble.has(mac)){
+      const b = state.ble.get(mac);
+      setSelected(mac, b.name || '(без имени)');
+      openBle(b);
+    }
+  }
+});
+
+$('selClear').addEventListener('click', () => setSelected(null));
+
+async function openDevice(d){
+  const profiles = (d.profiles||[]).map(p => `<span class="pill">${esc(p)}</span>`).join('') || '<span style="color:#7d8aa0">профили не определены</span>';
+  const relatedAudio = [...state.audio].filter(a => d.name && a.toLowerCase().includes(String(d.name).toLowerCase().slice(0,12)));
+
+  const lvl = state.audioLevel || {};
+  const audioSec = relatedAudio.length
+    ? `<div class="sec"><h3>Аудиопоток</h3>
+        ${relatedAudio.map(a => `<div style="margin-bottom:4px">${esc(a)}</div>`).join('')}
+        <div style="margin-top:8px">Сейчас играет: <b>${esc(lvl.device || '—')}</b> · уровень ${Math.round((lvl.peak || 0) * 100)}%</div>
+        <div style="color:#9fb3c8;margin-top:6px">A2DP-поток активен, но Windows не отдаёт его пакеты приложениям — только уровень звука.</div>
+      </div>`
+    : `<div class="sec"><h3>Аудиопоток</h3><div style="color:#7d8aa0">аудио-эндпоинты не найдены</div></div>`;
+
+  const html = `
+    <div class="sec"><h3>Профили Bluetooth</h3>${profiles}</div>
+    ${audioSec}
+    <div class="sec"><h3>Паспорт устройства (PnP)</h3>
+      <div id="propBox" style="color:#7d8aa0">загрузка свойств…</div>
+    </div>
+    <div class="note">Данные из Windows PnP. Содержимое A2DP-аудио и AVRCP-команд ОС не отдаёт — для перехвата нужен HCI-сниффер.</div>
+  `;
+  openDrawer(d.name || d.mac, d.mac + ' · ' + (d.cls || 'Bluetooth'), html);
+
+  const id = d.instanceId || (d.instances && d.instances[0]) || '';
+  if (!id){
+    const box = $('propBox');
+    if (box) box.textContent = 'instance id неизвестен';
+    return;
+  }
+  try {
+    const props = await getProps(id);
+    const box = $('propBox');
+    if (!box) return;
+    if (!props.length){ box.textContent = 'свойства недоступны'; return; }
+
+    const prof = profilesFromProps(props, d.mac);
+    if (prof.length){
+      d.profiles = prof;
+      const first = document.querySelector('#dBody .sec');
+      if (first) first.innerHTML = '<h3>Профили Bluetooth</h3>' + prof.map(p=>`<span class="pill">${esc(p)}</span>`).join('');
+    }
+
+    const rows = props
+      .filter(p => p.KeyName !== 'DEVPKEY_Device_Siblings' && p.KeyName !== 'DEVPKEY_Device_PowerData')
+      .sort((a,b) => String(a.KeyName).localeCompare(String(b.KeyName)))
+      .map(p => {
+        let v = p.Data;
+        if (Array.isArray(v)) v = v.map(x => (Number(x) & 255).toString(16).padStart(2,'0')).join('');
+        return `<tr><td>${esc(shortKey(p.KeyName))}</td><td>${esc(v)}</td></tr>`;
+      }).join('');
+    box.outerHTML = `<table class="kv">${rows}</table>`;
+  } catch {
+    const box = $('propBox');
+    if (box) box.textContent = 'не удалось получить свойства';
+  }
+}
+
+function openBle(b){
+  const flags = [];
+  if (b.random) flags.push('random/private MAC');
+  if (b.advType) flags.push(b.advType);
+  if (b.isConnectable) flags.push('connectable');
+  if (b.isScannable) flags.push('scannable');
+  if (b.isScanResponse) flags.push('scan response');
+  if (b.isDirected) flags.push('directed');
+  if (b.isAnonymous) flags.push('anonymous');
+  if (b.txPower != null) flags.push('TX ' + b.txPower + ' dBm');
+
+  const hist = (b.history || []).map(x => x.rssi).filter(v => typeof v === 'number');
+  const cur = (typeof b.rssi === 'number') ? b.rssi : null;
+  const min = hist.length ? Math.min(...hist) : cur;
+  const max = hist.length ? Math.max(...hist) : cur;
+  const avg = hist.length ? Math.round(hist.reduce((a, v) => a + v, 0) / hist.length) : cur;
+  let trend = '→ стабильно';
+  if (hist.length >= 6) {
+    const recent = hist.slice(-3).reduce((a, v) => a + v, 0) / 3;
+    const prev = hist.slice(-6, -3).reduce((a, v) => a + v, 0) / 3;
+    if (recent - prev > 2) trend = '↗ приближается';
+    else if (recent - prev < -2) trend = '↘ удаляется';
+  }
+  let advTx = null;
+  const txSec = (b.sections || []).find(s => s.type === 10);
+  if (txSec && txSec.hex) {
+    let v = parseInt(txSec.hex.slice(0, 2), 16);
+    if (v > 127) v -= 256;
+    advTx = v;
+  }
+  let dist = null;
+  if (cur != null && advTx != null) {
+    dist = Math.pow(10, (advTx - cur) / (10 * 2.2));
+  }
+
+  const info = `
+    <div class="rssi-big">
+      <div class="v">${cur == null ? '—' : cur + ' dBm'}</div>
+      <div class="q">${esc(rssiQuality(cur))}${dist != null ? ' · ' + fmtDist(dist) + ' (очень грубо)' : ' · расстояние: нет TX Power в рекламе'} · ${trend}</div>
+      <div class="s">мин ${min == null ? '—' : min} · средн ${avg == null ? '—' : avg} · макс ${max == null ? '—' : max}</div>
+      <div class="s" style="margin-top:4px">Шкала: −30…−50 отлично · −50…−60 хорошо · −60…−70 средне · −70…−80 слабо · ниже −80 очень слабо</div>
+    </div>
+    <table class="kv">
+      <tr><td>MAC</td><td>${esc(b.mac)}</td></tr>
+      <tr><td>Вендор (OUI)</td><td>${esc(b.vendor || '—')}</td></tr>
+      <tr><td>Тип адреса</td><td>${esc(b.addrType || (b.random ? 'Random' : 'Public'))}</td></tr>
+      <tr><td>Тип рекламы</td><td>${esc(b.advType || '—')}</td></tr>
+      <tr><td>Connectable</td><td>${b.isConnectable ? 'да' : 'нет'}</td></tr>
+      <tr><td>Scannable</td><td>${b.isScannable ? 'да' : 'нет'}</td></tr>
+      <tr><td>Scan response</td><td>${b.isScanResponse ? 'да' : 'нет'}</td></tr>
+      <tr><td>Directed</td><td>${b.isDirected ? 'да' : 'нет'}</td></tr>
+      <tr><td>TX power</td><td>${b.txPower == null ? '—' : b.txPower + ' dBm'}</td></tr>
+      <tr><td>Пакетов</td><td>${b.count}</td></tr>
+      <tr><td>Первый / последний</td><td>${fmtTime(b.firstSeen)} / ${fmtTime(b.lastSeen)}</td></tr>
+    </table>`;
+
+  const svc = (b.serviceDetails && b.serviceDetails.length)
+    ? b.serviceDetails.map(s => `<span class="pill">0x${esc(s.uuid)}${s.name ? ' · ' + esc(s.name) : ''}</span>`).join('')
+    : ((b.services||[]).map(s => `<span class="pill">0x${esc(s)}</span>`).join('') || '<span style="color:#7d8aa0">не указаны</span>');
+
+  const mfr = (b.manufacturer||[]).map(m => {
+    const cid = '0x' + Number(m.company).toString(16).padStart(4, '0');
+    const nm = m.companyName ? ' · ' + m.companyName : '';
+    return `<div style="margin-bottom:8px"><span class="pill">Company ${cid}${esc(nm)}</span><div class="hexbox">${esc(m.hex || '—')}</div></div>`;
+  }).join('') || '<div style="color:#7d8aa0">нет manufacturer data</div>';
+
+  const secs = (b.sections||[]).map(s => {
+    const type = '0x' + Number(s.type).toString(16).padStart(2, '0');
+    return `<div style="margin-bottom:9px">
+      <span class="pill">${type} · ${esc(s.name || 'Unknown')}</span>
+      <div class="hexbox" style="margin-top:4px">${esc(s.hex || '—')}</div>
+      <div style="color:#9fb3c8;margin-top:4px;word-break:break-word">${esc(s.text || '')}</div>
+    </div>`;
+  }).join('') || '<div style="color:#7d8aa0">нет data sections</div>';
+
+  const html = `
+    <div class="sec"><h3>Сводка</h3>
+      <div style="margin-bottom:8px">${flags.map(f => `<span class="pill">${esc(f)}</span>`).join('')}</div>
+      ${info}
+    </div>
+    <div class="sec"><h3>RSSI во времени</h3><canvas class="spark" id="spark"></canvas></div>
+    <div class="sec"><h3>Сервисы</h3>${svc}</div>
+    <div class="sec"><h3>Manufacturer data</h3>${mfr}</div>
+    <div class="sec"><h3>Все AD-структуры</h3>${secs}</div>
+    <div class="note">Показаны все байты BLE-рекламы, которые устройство вещает в эфир.</div>
+  `;
+  openDrawer(b.name || '(без имени)', b.mac + ' · BLE', html);
+  requestAnimationFrame(() => { const c = $('spark'); if (c) drawSpark(c, b.history || []); });
+}
+
+/* ---------- PENTEST PROFI ---------- */
+const pt = {
+  targetMac: null,
+  targetName: '',
+  connected: false,
+  services: [],
+  logCount: 0,
+  logs: new Map(),
+  logMac: null,
+  loaded: new Set()
+};
+
+function switchView(name){
+  const isPt = name === 'pentest';
+  $('mainMonitor').classList.toggle('hidden', isPt);
+  $('viewPentest').classList.toggle('hidden', !isPt);
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === name));
+  if (isPt){ renderPtList(); renderPtLog(); }
+}
+
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => switchView(t.dataset.view));
+});
+
+function ptLog(text, level = 'info', mac = null){
+  const key = mac || pt.logMac || 'global';
+  let arr = pt.logs.get(key);
+  if (!arr){
+    arr = [];
+    pt.logs.set(key, arr);
+  }
+  const t = new Date().toLocaleTimeString('ru-RU', { hour12: false });
+  arr.push({ t, text, level });
+  if (arr.length > 1000) arr.splice(0, arr.length - 1000);
+  pt.logCount++;
+  $('ptLogCount').textContent = pt.logCount;
+  if (key === (pt.logMac || 'global')) renderPtLog();
+}
+
+function renderPtLog(){
+  const el = $('ptLog');
+  const key = pt.logMac || 'global';
+  const arr = pt.logs.get(key) || [];
+  el.innerHTML = arr.map(l => `<div class="logline ${l.level}"><span class="t">${l.t}</span>${esc(l.text)}</div>`).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function formatPtEntry(e){
+  if (e.kind === 'notify') return `NOTIFY ${e.char}: ${e.hex}`;
+  const a = String(e.action || '').toUpperCase();
+  let extra = '';
+  if (e.action === 'connect' && e.services){
+    const svc = e.services.length;
+    const ch = e.services.reduce((n, s) => n + ((s.chars || []).length), 0);
+    extra = ` сервисов=${svc}, характеристик=${ch}`;
+  } else if (e.action === 'read' && e.hex != null){
+    extra = ` ${e.hex}`;
+  } else if (e.action === 'write' && e.request && e.request.hex){
+    extra = ` ← ${e.request.hex}`;
+  }
+  return `${a}${extra} [${e.ok ? 'OK' : 'ОШИБКА'}${e.ms != null ? ', ' + e.ms + ' мс' : ''}]${e.error ? ' ' + e.error : ''}`;
+}
+
+async function showPtLog(mac){
+  pt.logMac = mac || null;
+  if (mac && !pt.loaded.has(mac)){
+    pt.loaded.add(mac);
+    try {
+      const r = await fetch('/api/pt/history?mac=' + encodeURIComponent(mac));
+      const j = await r.json();
+      const hist = (j.entries || []).map(e => ({
+        t: new Date(e.ts).toLocaleTimeString('ru-RU', { hour12: false }),
+        text: formatPtEntry(e),
+        level: e.kind === 'notify' ? 'notify' : (e.ok ? 'ok' : 'err')
+      }));
+      if (hist.length){
+        const existing = pt.logs.get(mac) || [];
+        pt.logs.set(mac, hist.concat(existing).slice(-1000));
+      }
+    } catch {}
+  }
+  renderPtLog();
+}
+
+function renderPtList(){
+  if ($('viewPentest').classList.contains('hidden')) return;
+  const list = [...state.ble.values()]
+    .sort((a, b) => (b.rssi || -999) - (a.rssi || -999))
+    .slice(0, 120);
+  $('ptCount').textContent = list.length;
+  if (!list.length){
+    $('ptList').innerHTML = '<div class="empty">BLE-устройств пока нет</div>';
+    return;
+  }
+  $('ptList').innerHTML = list.map(b => {
+    const name = b.name || '(без имени)';
+    const sub = [b.mac, b.rssi == null ? '' : b.rssi + ' dBm', b.random ? 'random' : (b.vendor || '')].filter(Boolean).join(' · ');
+    return `<div class="ble-row pt-target ${pt.targetMac === b.mac ? 'sel' : ''}" data-mac="${esc(b.mac)}">
+      <div class="n">${esc(name)}<small>${esc(sub)}</small></div>
+      <div><div class="bar"><i style="width:${rssiPct(b.rssi)}%"></i></div></div>
+      <div class="rssi">${b.rssi == null ? '' : b.rssi + ' dBm'}</div>
+    </div>`;
+  }).join('');
+}
+
+$('ptList').addEventListener('click', (e) => {
+  const row = e.target.closest('.pt-target');
+  if (!row) return;
+  const b = state.ble.get(row.dataset.mac);
+  if (!b) return;
+  pt.targetMac = b.mac;
+  pt.targetName = b.name || '(без имени)';
+  $('ptTarget').innerHTML = `<b>${esc(pt.targetName)}</b> · ${esc(b.mac)} · ${b.rssi == null ? '' : b.rssi + ' dBm'}`;
+  renderPtList();
+
+  pt.services = [];
+  $('ptGatt').innerHTML = '<div class="empty">нажми «Подключиться» для этого устройства</div>';
+  fillCharSelect();
+  $('ptState').textContent = 'не подключено';
+
+  showPtLog(b.mac);
+  ptLog(`Цель: ${pt.targetName} [${b.mac}]`, 'info');
+});
+
+async function ptPost(action, params){
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/api/pt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...params })
+    });
+    const j = await r.json();
+    return { ...j, wallMs: Math.round(performance.now() - t0) };
+  } catch (e) {
+    return { ok: false, error: String(e), wallMs: Math.round(performance.now() - t0) };
+  }
+}
+
+function ptTotalChars(services){
+  return (services || []).reduce((n, s) => n + ((s.chars || []).length), 0);
+}
+
+function ptEmptyServices(services){
+  return (services || []).filter(s => !(s.chars || []).length).length;
+}
+
+$('ptConnect').addEventListener('click', async () => {
+  if (!pt.targetMac){ ptLog('Сначала выбери устройство', 'err'); return; }
+  showPtLog(pt.targetMac);
+  $('ptState').textContent = 'подключение…';
+  ptLog(`CONNECT → ${pt.targetName} [${pt.targetMac}]`, 'info');
+
+  const res = await ptPost('connect', { mac: pt.targetMac });
+  if (!res.ok){
+    $('ptState').textContent = 'ошибка';
+    ptLog(`ОШИБКА: ${res.error || 'неизвестно'} (${res.ms ?? res.wallMs} мс)`, 'err');
+    return;
+  }
+
+  pt.connected = true;
+  pt.services = res.data.services || [];
+  ptLog(`OK: status=${res.data.status}, сервисов=${pt.services.length}, характеристик=${ptTotalChars(pt.services)}, ${res.ms} мс`, 'ok');
+
+  if (ptEmptyServices(pt.services) > 0){
+    ptLog('Часть сервисов пустая — перечитываю GATT…', 'info');
+    const r2 = await ptPost('services', {});
+    if (r2.ok) pt.services = r2.data.services || [];
+  }
+
+  if (ptEmptyServices(pt.services) > 0){
+    ptLog('GATT неполный — переподключаюсь…', 'info');
+    await ptPost('disconnect', {});
+    await new Promise(r => setTimeout(r, 800));
+    const r3 = await ptPost('connect', { mac: pt.targetMac });
+    if (r3.ok) pt.services = r3.data.services || [];
+    ptLog(`После переподключения: сервисов=${pt.services.length}, характеристик=${ptTotalChars(pt.services)}`, 'ok');
+  }
+
+  $('ptState').textContent = 'подключено';
+  renderGatt();
+  fillCharSelect();
+});
+
+$('ptRefresh').addEventListener('click', async () => {
+  if (!pt.connected){ ptLog('Нет соединения', 'err'); return; }
+  const res = await ptPost('services', {});
+  if (!res.ok){ ptLog(`ОШИБКА: ${res.error}`, 'err'); return; }
+  pt.services = res.data.services || [];
+  ptLog(`GATT обновлён: сервисов=${pt.services.length}, ${res.ms} мс`, 'ok');
+  renderGatt();
+  fillCharSelect();
+});
+
+$('ptDisconnect').addEventListener('click', async () => {
+  const res = await ptPost('disconnect', {});
+  pt.connected = false;
+  pt.services = [];
+  $('ptState').textContent = 'не подключено';
+  ptLog(res.ok ? `Отключено (${res.ms} мс)` : `ОШИБКА: ${res.error}`, res.ok ? 'ok' : 'err');
+  $('ptGatt').innerHTML = '<div class="empty">нет данных</div>';
+  fillCharSelect();
+});
+
+$('ptDump').addEventListener('click', () => {
+  location.href = '/api/pt/dump.json';
+});
+
+function renderGatt(){
+  if (!pt.services.length){
+    $('ptGatt').innerHTML = '<div class="empty">сервисы не найдены (GATT Unreachable?)</div>';
+    return;
+  }
+  $('ptGatt').innerHTML = pt.services.map(s => {
+    const chars = (s.chars || []).map(c => {
+      const propList = c.props || [];
+      const props = propList.map(p => `<i>${esc(p)}</i>`).join('');
+      const canRead = propList.includes('Read');
+      const canWrite = propList.includes('Write') || propList.includes('WriteWithoutResponse');
+      const canSub = propList.includes('Notify') || propList.includes('Indicate');
+      const acts = [
+        canRead ? `<button data-act="read" data-char="${esc(c.uuid)}">Read</button>` : '',
+        canWrite ? `<button data-act="write" data-char="${esc(c.uuid)}">Write</button>` : '',
+        canSub ? `<button data-act="sub" data-char="${esc(c.uuid)}">Sub</button>` : ''
+      ].join('');
+      return `<div class="ch">
+        <div class="ch-top">
+          <span class="u">${esc(c.short || c.uuid)}</span>
+          <span class="nm">${esc(c.name || '')}</span>
+          <span class="acts">${acts}</span>
+        </div>
+        <div class="props">${props}</div>
+      </div>`;
+    }).join('');
+    return `<div class="svc">
+      <div class="svc-head">
+        <span class="u">${esc(s.short || s.uuid)}</span>
+        <span class="nm">${esc(s.name || '')}</span>
+        <span class="cnt">${(s.chars || []).length} хар.</span>
+      </div>
+      <div class="svc-body">${chars || '<div class="empty">нет характеристик</div>'}</div>
+    </div>`;
+  }).join('');
+
+  $('ptGatt').querySelectorAll('.svc-head').forEach(h => {
+    h.addEventListener('click', () => h.parentElement.classList.toggle('collapsed'));
+  });
+}
+
+function fillCharSelect(){
+  const sel = $('ptCharSel');
+  const opts = [];
+  for (const s of pt.services){
+    for (const c of (s.chars || [])){
+      const label = `${s.short || s.uuid} / ${c.short || c.uuid} ${c.name || ''}`.trim();
+      opts.push(`<option value="${esc(c.uuid)}">${esc(label)}</option>`);
+    }
+  }
+  sel.innerHTML = opts.join('') || '<option value="">— нет характеристик —</option>';
+}
+
+$('ptGatt').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const charUuid = btn.dataset.char;
+  const act = btn.dataset.act;
+  $('ptCharSel').value = charUuid;
+
+  if (act === 'read'){
+    const res = await ptPost('read', { char: charUuid });
+    if (res.ok) ptLog(`READ ${charUuid}: ${res.data.hex || '(пусто)'} [${res.data.status}, ${res.ms} мс]`, 'ok');
+    else ptLog(`READ ${charUuid}: ОШИБКА ${res.error}`, 'err');
+  } else if (act === 'sub'){
+    const res = await ptPost('subscribe', { char: charUuid });
+    if (res.ok) ptLog(`SUBSCRIBE ${charUuid}: ${res.data.cccd}, ${res.data.status} [${res.ms} мс]`, 'ok');
+    else ptLog(`SUBSCRIBE ${charUuid}: ОШИБКА ${res.error}`, 'err');
+  } else if (act === 'write'){
+    $('ptHex').focus();
+    ptLog(`Выбрана ${charUuid} — введи hex и нажми «Отправить»`, 'info');
+  }
+});
+
+$('ptWrite').addEventListener('click', async () => {
+  const charUuid = $('ptCharSel').value;
+  const hex = $('ptHex').value.trim();
+  if (!charUuid){ ptLog('Выбери характеристику', 'err'); return; }
+  if (!hex){ ptLog('Введи hex', 'err'); return; }
+  const withResponse = $('ptWithResp').checked;
+  const res = await ptPost('write', { char: charUuid, hex, withResponse });
+  if (res.ok) ptLog(`WRITE ${charUuid} ← ${hex} [${res.data.status}, ${res.data.bytes} байт, ${res.ms} мс]`, 'ok');
+  else ptLog(`WRITE ${charUuid}: ОШИБКА ${res.error}`, 'err');
+});
+
+connect();
+renderStats();
+renderAudioMeter();</script>
+</body>
+</html>
